@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Mail</title>
+  <style>
+    /* Layout only: lerd draws the buttons, inputs, tabs and tables. The tab's
+       frame fills the panel, so the two panes take the whole viewport. */
+    html, body { height: 100%; }
+    [hidden] { display: none !important; }
+    body { display: flex; flex-direction: column; margin: 0; padding: 0; }
+    #layout { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+    .side { flex: 0 0 320px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--lerd-line); }
+    .side .search { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-bottom: 1px solid var(--lerd-line); }
+    .side input { width: 100%; box-sizing: border-box; }
+    .side .bar { display: flex; align-items: center; gap: 6px; }
+    #count { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #unmatched { padding: 8px 12px; border-top: 1px solid var(--lerd-line); }
+    #list { flex: 1; min-height: 0; overflow: auto; }
+    .mail { display: block; width: 100%; height: auto; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--lerd-line); border-radius: 0; background: none; text-align: left; font-weight: 400; }
+    .mail:focus-visible { outline-offset: -2px; }
+    .mail[aria-current="true"] { background: var(--lerd-surface-hover); }
+    .mail .line { display: flex; align-items: center; gap: 6px; }
+    .mail .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mail.unread .subject { font-weight: 700; }
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    #open { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .main .lerd-toolbar { flex-wrap: nowrap; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--lerd-line); }
+    #subject { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Each detail takes the room it needs, so a wide window shows them on one line. */
+    #details { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--lerd-line); font-size: 12px; }
+    #details div { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    #details dt { flex: none; }
+    #details dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+    #tags { width: 190px; box-sizing: border-box; height: 24px; }
+    /* The tabs are as tall as their bar, so the open one's underline meets its edge. */
+    .views { display: flex; gap: 12px; height: 36px; box-sizing: border-box; padding: 0 12px; border-bottom: 1px solid var(--lerd-line); }
+    .views .lerd-tabs { flex: 1; min-width: 0; margin: 0; border: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    .views .lerd-tabs button { flex: none; height: 100%; padding: 2px 0 0; }
+    .views select { align-self: center; }
+    .view { flex: 1; min-height: 0; overflow: auto; }
+    pre.view { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* Mails are designed on white, whatever the dashboard's theme is. */
+    #html { overflow: hidden; background: #fff; }
+    #frame { display: block; width: 100%; height: 100%; margin: 0 auto; border: 0; }
+    #headers th { width: 1%; white-space: nowrap; vertical-align: top; text-transform: none; letter-spacing: 0; font-size: 12px; border-top: 1px solid var(--lerd-line); }
+    #headers td { overflow-wrap: anywhere; }
+    #headers tr:first-child > * { border-top: 0; }
+    .view .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .view .note { margin: 0; padding: 10px 12px; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .preview { padding: 12px; border-top: 1px solid var(--lerd-line); }
+    .preview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #error { padding: 8px 12px; color: var(--lerd-bad); border-bottom: 1px solid var(--lerd-line); }
+    #back { display: none; }
+    /* On a phone the list and the open mail take turns on the whole screen. */
+    @media (max-width: 720px) {
+      .side { flex: 1; border-right: 0; }
+      .main, #layout.reading .side { display: none; }
+      #layout.reading .main { display: flex; }
+      #back { display: inline-flex; }
+      #width { display: none; }
+      .main .lerd-toolbar { flex-wrap: wrap; }
+      #subject { order: 1; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+      #unread { margin-left: auto; }
+      .side .bar button, .main button, dialog button { height: 36px; }
+      .views { height: 40px; }
+      /* Below 16px iOS zooms the whole dashboard in on focus. */
+      .side input, #tags { height: 36px; font-size: 16px; }
+      .mail { padding: 10px 12px; }
+    }
+    .start { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div id="empty" class="lerd-empty">Loading mail…</div>
+  <div id="error" role="alert" hidden></div>
+  <div id="layout" hidden>
+    <div class="side">
+      <div class="search">
+        <input id="search" type="search" placeholder="Search mail" aria-label="Search mail" title="Searches whole mails. Also takes Mailpit's filters, such as from:ana, subject:invoice, is:unread, has:attachment or tag:billing.">
+        <div class="bar">
+          <span id="count" class="lerd-muted"></span>
+          <button type="button" id="read-all" title="Mark every listed mail read">Read all</button>
+          <button type="button" id="delete-all" class="danger" title="Delete every listed mail">Delete all</button>
+        </div>
+      </div>
+      <div id="list"></div>
+      <div id="unmatched" class="lerd-muted" title="The plugin's Documentation tab says how to make a site name itself." hidden></div>
+    </div>
+    <div class="main">
+      <div id="hint" class="lerd-empty">Pick a mail to read it.</div>
+      <div id="open" hidden>
+        <div class="lerd-toolbar">
+          <button type="button" id="back">Back</button>
+          <span id="subject"></span>
+          <button type="button" id="unread">Mark unread</button>
+          <button type="button" id="delete" class="danger">Delete</button>
+        </div>
+        <dl id="details"></dl>
+        <div class="views">
+          <div class="lerd-tabs" role="tablist">
+            <button type="button" role="tab" data-view="html">HTML</button>
+            <button type="button" role="tab" data-view="source">Source</button>
+            <button type="button" role="tab" data-view="text">Text</button>
+            <button type="button" role="tab" data-view="headers">Headers</button>
+            <button type="button" role="tab" data-view="raw">Raw</button>
+            <button type="button" role="tab" data-view="files">Attachments</button>
+            <button type="button" role="tab" data-view="links">Links</button>
+            <button type="button" role="tab" data-view="check">HTML check</button>
+            <button type="button" role="tab" data-view="spam">Spam</button>
+          </div>
+          <select id="width" aria-label="Preview width">
+            <option value="">Full width</option>
+            <option value="768">Tablet</option>
+            <option value="375">Phone</option>
+          </select>
+        </div>
+        <!-- No permissions at all: a mail's scripts, forms and popups stay dead. -->
+        <div id="html" class="view"><iframe id="frame" sandbox="" title="Mail"></iframe></div>
+        <pre id="source" class="view"></pre>
+        <pre id="text" class="view"></pre>
+        <div id="headers" class="view"></div>
+        <pre id="raw" class="view"></pre>
+        <div id="files" class="view"></div>
+        <div id="links" class="view"></div>
+        <div id="check" class="view"></div>
+        <div id="spam" class="view"></div>
+      </div>
+    </div>
+  </div>
+  <dialog id="confirm">
+    <h3 id="confirm-title"></h3>
+    <p>This deletes from Mailpit for good and cannot be undone.</p>
+    <div class="lerd-toolbar">
+      <button type="button" id="confirm-no">Cancel</button>
+      <button type="button" id="confirm-yes" class="primary">Delete</button>
+    </div>
+  </dialog>
+  <script src="lerd.js"></script>
+  <script src="shared.js"></script>
+  <script src="views.js"></script>
+  <script src="mail.js"></script>
+</body>
+</html>

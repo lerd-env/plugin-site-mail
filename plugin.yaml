@@ -1,0 +1,22 @@
+api_version: 1
+name: site-mail
+lerd: ">=2.1"   # the first with mail_notification
+version: 0.1.0
+description: The mail a site sent, on its own tab, picked out of the Mailpit every site shares
+docs: DOCS.md
+icon: icon.svg
+screenshots: [docs/hero.png, docs/mail.png, docs/check.png]
+
+notifications: true
+provides:
+  mail_notification: bin/notify   # instead of lerd's own, once allowed to notify
+
+api:
+  - path: mail
+    methods: [GET, POST]
+    run: bin/api
+    loopback_only: true
+    timeout: 2m   # a link check waits for every link in the mail
+
+ui:
+  site_tab: {title: Mail, entry: ui/mail.html}

@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// The mail_notification job: LERD_MAIL is the mail Mailpit just caught. Shows a
+// notification that names the site it came from and opens the mail in that site's Mail tab.
+const fs = require('node:fs');
+const path = require('node:path');
+const { api, notify } = require('../lib/lerd');
+const { checkouts } = require('../lib/match');
+const { findMailpit, ownedMails } = require('../lib/mailpit');
+
+// Mailpit reports one mail a second and skips the rest, so an app that mails
+// two people at once is reported once. A second look after that second finds
+// the ones it skipped; a mail later than that gets a report of its own.
+const SKIPPED_FOR = 1200;
+// More skipped mails than this become one notification, since lerd allows ten a minute.
+const ONE_BY_ONE = 3;
+const ANNOUNCED = path.join(process.env.LERD_PLUGIN_DATA, 'announced');
+
+// Runs overlap, so each mail is claimed by creating its file, which only one
+// of them can do.
+function claim({ mail }) {
+  try {
+    fs.writeFileSync(path.join(ANNOUNCED, mail.ID), '', { flag: 'wx' });
+    return true;
+  } catch (e) {
+    if (e.code === 'EEXIST') return false;
+    throw e;
+  }
+}
+
+// Only old claims: a fresh one can be for a mail newer than this run's list.
+function forgetDeleted(owned) {
+  const ids = new Set(owned.map((o) => o.mail.ID));
+  for (const id of fs.readdirSync(ANNOUNCED)) {
+    const file = path.join(ANNOUNCED, id);
+    const made = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (!ids.has(id) && Date.now() - made > 60_000) fs.rmSync(file, { force: true });
+  }
+}
+
+// Lerd refuses a longer title or body, and counts characters, not UTF-16 units.
+const cut = (text, max) => {
+  const chars = [...text];
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
+};
+
+const sender = ({ mail, from }) => from?.domain ?? (mail.From?.Address || 'Unknown sender');
+// A mail that names no site opens in Mailpit.
+const siteTab = ({ from }) => from && `#sites/${from.domain}/plugin:site-mail`;
+
+function one(item) {
+  const to = (item.mail.To ?? []).map((a) => a.Address).join(', ');
+  return notify({
+    title: cut(item.mail.Subject?.trim() || '(no subject)', 100),
+    body: cut(sender(item) + (to && ` to ${to}`), 300),
+    url: (siteTab(item) || '#service/mailpit/view') + `/${item.mail.ID}`,
+  });
+}
+
+function summary(items) {
+  const senders = [...new Set(items.map(sender))];
+  return notify({
+    title: `${items.length} more mails`,
+    body: cut(senders.join(', '), 300),
+    url: (senders.length === 1 && siteTab(items[0])) || '#service/mailpit',
+  });
+}
+
+async function main() {
+  const [sites, services] = await Promise.all([api('/api/sites'), api('/api/services')]);
+  const { state, url } = findMailpit(services);
+  if (state !== 'active') return;
+  fs.mkdirSync(ANNOUNCED, { recursive: true });
+  const all = checkouts(sites);
+  const look = async () => (await ownedMails(url, all, process.env.LERD_PLUGIN_DATA)).map((o) => ({ ...o, from: all.find((c) => c.key === o.owner) }));
+
+  const owned = await look();
+  forgetDeleted(owned);
+  const reported = owned.find((o) => o.mail.ID === process.env.LERD_MAIL);
+  if (!reported) return; // deleted before this ran
+  if (claim(reported)) await one(reported);
+
+  await new Promise((r) => setTimeout(r, SKIPPED_FOR));
+  const since = Date.parse(reported.mail.Created);
+  const skipped = (await look()).filter((o) => Date.parse(o.mail.Created) > since).filter(claim).reverse();
+  if (skipped.length > ONE_BY_ONE) return summary(skipped);
+  for (const item of skipped) await one(item);
+}
+
+main().catch((e) => {
+  console.error(e.message);
+  process.exitCode = 1;
+});

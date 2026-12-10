@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// /api/plugins/site-mail/mail?site=<site>[&branch=<worktree>]
+// GET answers {mails, total, unread, unmatched}: the mail that site sent, newest
+//   first and narrowed by &q=<Mailpit search>, how many it has in all, and how
+//   many mails in Mailpit name no site.
+// GET &id=<mail> answers {mail}; with &part=raw|check|links|spam, or
+//   &part=file&file=<attachment>, that view of it alone.
+// POST {action: "read" | "unread" | "delete" | "tags", ids, tags?} changes mails,
+//   leaving alone any id that is not this site's.
+// POST {action: "start"} starts a stopped Mailpit and answers once it does.
+// {mailpit: "stopped" | "missing"} means there is no Mailpit to ask.
+const fs = require('node:fs');
+const { api } = require('../lib/lerd');
+const { checkouts } = require('../lib/match');
+const { findMailpit, untilReady, ownedMails, searchIds, openMail, changeMails } = require('../lib/mailpit');
+const { PARTS } = require('../lib/parts');
+
+const address = (a) => ({ name: a?.Name ?? '', address: a?.Address ?? '' });
+const addresses = (list) => (list ?? []).map(address);
+const row = (m) => ({
+  id: m.ID, subject: m.Subject, from: address(m.From), to: addresses(m.To),
+  date: m.Created, read: m.Read, attachments: m.Attachments, tags: m.Tags ?? [], snippet: m.Snippet,
+});
+const full = ({ mail: m, html, headers, spam }) => ({
+  id: m.ID, subject: m.Subject, from: address(m.From), to: addresses(m.To), cc: addresses(m.Cc), bcc: addresses(m.Bcc),
+  replyTo: addresses(m.ReplyTo), returnPath: m.ReturnPath ?? '', date: m.Date, size: m.Size, tags: m.Tags ?? [],
+  // lerd's debug bridge names the Laravel view a mail was rendered from.
+  view: headers['X-Lerd-View']?.[0] ?? '',
+  html, source: m.HTML ?? '', text: m.Text ?? '', spam,
+  headers: Object.entries(headers).flatMap(([name, values]) => values.map((v) => [name, v])),
+  attachments: (m.Attachments ?? []).map((a) => ({ part: a.PartID, name: a.FileName, type: a.ContentType, size: a.Size })),
+});
+
+// An unknown worktree is refused, never answered with the main folder's mail.
+function wantedKey(all, site, branch) {
+  if (!site) throw new Error('pick a site: ?site=<name>');
+  const key = branch ? `${site}@${branch}` : site;
+  if (all.some((c) => c.key === key)) return key;
+  throw new Error(branch ? `${site} has no worktree ${branch}` : `lerd lists no site ${site}`);
+}
+
+async function start({ state, name }) {
+  if (state === 'missing') return { mailpit: state };
+  if (state === 'stopped') {
+    const out = await api(`/api/services/${encodeURIComponent(name)}/start`, 'POST');
+    if (!out.ok) throw new Error(out.error);
+  }
+  await untilReady(findMailpit(await api('/api/services')).url);
+  return { ok: true };
+}
+
+async function change(url, mine, { action, ids, tags }) {
+  if (!Array.isArray(ids)) throw new Error('name the mails to change: ids');
+  await changeMails(url, { action, tags, ids: mine.map((m) => m.ID).filter((id) => ids.includes(id)) });
+  return { ok: true };
+}
+
+async function read(url, mine, query) {
+  const id = query.get('id');
+  if (!mine.some((m) => m.ID === id)) throw new Error('no such mail on this site, it may have been deleted in Mailpit');
+  const part = query.get('part');
+  if (!part) return { mail: full(await openMail(url, id)) };
+  if (!Object.hasOwn(PARTS, part)) throw new Error(`unknown part ${part}`);
+  return PARTS[part](url, id, query.get('file'));
+}
+
+async function main() {
+  const query = new URLSearchParams(process.env.LERD_QUERY ?? '');
+  const [sites, services] = await Promise.all([api('/api/sites'), api('/api/services')]);
+  const all = checkouts(sites);
+  const key = wantedKey(all, process.env.LERD_SITE, query.get('branch'));
+  const body = process.env.LERD_METHOD === 'POST' ? JSON.parse(fs.readFileSync(0, 'utf8') || '{}') : null;
+  const mailpit = findMailpit(services);
+  if (body?.action === 'start') return start(mailpit);
+  const { state, url } = mailpit;
+  if (state !== 'active') return { mailpit: state };
+
+  const owned = await ownedMails(url, all, process.env.LERD_PLUGIN_DATA);
+  const mine = owned.filter((o) => o.owner === key).map((o) => o.mail);
+  if (body) return change(url, mine, body);
+  if (query.has('id')) return read(url, mine, query);
+
+  const q = query.get('q')?.trim();
+  const found = q ? await searchIds(url, q) : null;
+  return {
+    mails: mine.filter((m) => !found || found.has(m.ID)).map(row),
+    total: mine.length, unread: mine.filter((m) => !m.Read).length, unmatched: owned.filter((o) => !o.owner).length,
+  };
+}
+
+// lerd records a non-zero exit as the plugin failing, so a refusal or a Mailpit
+// that does not answer comes back as {error}; only a fault in this code exits.
+const FAULTS = [TypeError, ReferenceError, SyntaxError, RangeError];
+main().then(
+  (out) => process.stdout.write(JSON.stringify(out)),
+  (e) => {
+    if (FAULTS.some((F) => e instanceof F)) {
+      console.error(e.stack);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(JSON.stringify({ error: e.message }));
+  },
+);
