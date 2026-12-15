@@ -9,7 +9,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const NOTIFY = path.join(__dirname, '..', 'bin', 'notify');
-const SITES = [{ name: 'acme', domain: 'acme.test', domains: ['acme.test'], worktrees: [{ branch: 'feat', domain: 'feat.acme.test' }] }];
+const SITES = [{ name: 'acme', domain: 'acme.test', domains: ['acme.test'], worktrees: [{ branch: 'feat', domain: 'feat.acme.test' }], instances: [{ name: 'eu', domain: 'eu.acme.test' }, { name: 'us', domain: 'america.test', domains: ['america.test', 'usa.test'] }] }];
 const mail = (ID, more) => ({ ID, Created: '2026-12-10T09:00:00.000Z', MessageID: `${ID}@example.com`, Subject: 'Reset your password', From: { Name: 'App', Address: 'hello@example.com' }, To: [{ Name: '', Address: 'ana@example.com' }], ...more });
 const MAILS = [mail('Main1'), mail('Feat1'), mail('Lost1'), mail('Long1', { Subject: '\u{1F4E7}'.repeat(300), To: Array(80).fill({ Name: 'Ana', Address: 'ana@example.com' }) }), mail('None1', { Subject: '  ', To: null })];
 const HOSTS = { Main1: 'acme.test', Feat1: 'feat.acme.test', Lost1: 'fedora.local', Long1: 'acme.test', None1: 'acme.test' };

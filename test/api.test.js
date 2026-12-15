@@ -10,7 +10,7 @@ const { spawn } = require('node:child_process');
 const API = path.join(__dirname, '..', 'bin', 'api');
 const TOKEN = 'test-token';
 const SITES = [
-  { name: 'acme', domain: 'acme.test', domains: ['acme.test'], worktrees: [{ branch: 'feat', domain: 'feat.acme.test' }] },
+  { name: 'acme', domain: 'acme.test', domains: ['acme.test'], worktrees: [{ branch: 'feat', domain: 'feat.acme.test' }], instances: [{ name: 'eu', domain: 'eu.acme.test' }, { name: 'us', domain: 'america.test', domains: ['america.test', 'usa.test'] }] },
   { name: 'demo', domain: 'demo.test', domains: ['demo.test'] },
 ];
 const summary = (ID, Subject) => ({ ID, MessageID: `${ID}@example.com`, Subject, Read: false, From: { Name: 'App', Address: 'hello@example.com' }, To: [{ Name: '', Address: 'a@example.com' }], Created: '2026-12-09T21:11:20Z', Attachments: 0, Snippet: 'hi' });
@@ -101,6 +101,18 @@ test('lists only the selected site\'s mail and counts what names no site', async
 
 test('a worktree lists its own mail', async () => {
   assert.deepEqual(subjects(await call('site=acme&branch=feat')), ['from feat']);
+});
+
+test('a picked instance lists its own mail, and the main lists none of it', async () => {
+  HOSTS.m2 = 'eu.acme.test';
+  try {
+    assert.deepEqual(subjects(await call('site=acme&instance=eu')), ['from acme']);
+    assert.deepEqual(subjects(await call('site=acme')), []);
+    assert.deepEqual(subjects(await call('site=acme&branch=feat&instance=eu')), []);
+    assert.match((await call('site=acme&instance=zz')).body.error, /no instance zz/);
+  } finally {
+    HOSTS.m2 = 'acme.test';
+  }
 });
 
 test('an unknown worktree is refused, never answered from the main site', async () => {

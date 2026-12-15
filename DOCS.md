@@ -2,7 +2,7 @@
 
 ![The Mail tab](docs/mail.png)
 
-Every site on your machine sends to the same Mailpit. This plugin adds a **Mail** tab to each site that lists only the mail that site sent, newest first. A worktree's tab lists the worktree's own mail.
+Every site on your machine sends to the same Mailpit. This plugin adds a **Mail** tab to each site that lists only the mail that site sent, newest first. A worktree's tab lists the worktree's own mail, and with an instance picked the tab lists that instance's.
 
 Opening the tab starts Mailpit when it is stopped. If you stop it while the tab is open it stays stopped, and the tab shows a **Start Mailpit** button.
 
@@ -29,7 +29,7 @@ Everything here changes Mailpit itself, for this site's mail only. Opening a mai
 
 ## Notifications
 
-The plugin tells you when a mail arrives, naming the site that sent it. Clicking the notification opens the mail in the **Mail** tab of that site or worktree; one that counts several mails opens the list. Mail from no site the plugin can name opens in Mailpit instead.
+The plugin tells you when a mail arrives, naming the site that sent it. Clicking the notification opens the mail in the **Mail** tab of that site, worktree or instance; one that counts several mails opens the list. Mail from no site the plugin can name opens in Mailpit instead.
 
 Lerd asks whether to allow them when you install the plugin, and the plugin's card has a switch for later. Once allowed, they take the place of Lerd's own mail notifications, so each mail is announced once. Switch them off, or remove the plugin, and Lerd announces mail itself again.
 

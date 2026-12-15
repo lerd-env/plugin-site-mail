@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const { greetingHost, ownerOf, checkouts } = require('../lib/match');
 
 const SITES = [
-  { name: 'acme', domain: 'acme.test', domains: ['acme.test', 'shop.test'], worktrees: [{ branch: 'feat', domain: 'feat.acme.test' }] },
+  { name: 'acme', domain: 'acme.test', domains: ['acme.test', 'shop.test'], worktrees: [{ branch: 'feat', domain: 'feat.acme.test' }], instances: [{ name: 'eu', domain: 'eu.acme.test' }, { name: 'us', domain: 'america.test', domains: ['america.test', 'usa.test'] }] },
   { name: 'demo', domain: 'demo.test', domains: ['demo.test'] },
 ];
 const ALL = checkouts(SITES);
@@ -37,6 +37,13 @@ test('every domain of a site counts, and case does not', () => {
 test('a worktree keeps its own mail, while other subdomains are the site\'s', () => {
   assert.equal(owner('feat.acme.test'), 'acme@feat');
   assert.equal(owner('tenant.acme.test'), 'acme');
+});
+
+test('an instance keeps its own mail, on a worktree and on each of its domains', () => {
+  assert.equal(owner('eu.acme.test'), 'acme:eu');
+  assert.equal(owner('usa.test'), 'acme:us');
+  assert.equal(owner('feat.eu.acme.test'), 'acme@feat:eu');
+  assert.equal(owner('feat.america.test'), 'acme@feat:us');
 });
 
 test('a domain that only ends the same is not a match', () => {
