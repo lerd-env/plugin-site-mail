@@ -9,8 +9,8 @@ function el(tag, props = {}, ...children) {
 }
 
 async function call(params = {}, body) {
-  const { site, branch } = lerd.context;
-  const query = new URLSearchParams({ site, ...(branch && { branch }), ...params });
+  const { site, branch, instance } = lerd.context;
+  const query = new URLSearchParams({ site, ...(branch && { branch }), ...(instance && { instance }), ...params });
   const out = JSON.parse(await lerd.api('mail?' + query, body && { method: 'POST', body }));
   if (out.error) throw new Error(out.error);
   return out;

@@ -37,7 +37,7 @@ const PARTS = {
 };
 window.addEventListener('message', (e) => { if (e.data === 'pwned') window.pwned = 1; });
 window.lerd = {
-  context: { site: 'acme', domain: 'acme.test', branch: new URLSearchParams(location.search).get('branch') || '', open: new URLSearchParams(location.search).get('open') || '', lang: 'en' },
+  context: { site: 'acme', domain: 'acme.test', branch: new URLSearchParams(location.search).get('branch') || '', instance: new URLSearchParams(location.search).get('instance') || '', open: new URLSearchParams(location.search).get('open') || '', lang: 'en' },
   async api(p, { body } = {}) {
     if (body) {
       window.posts.push(body);
@@ -119,6 +119,12 @@ test('a worktree tab asks for the worktree', async () => {
   await page.goto(url + '?branch=feat/x');
   await page.waitForSelector('.mail');
   assert.match((await page.evaluate(() => window.paths))[0], /site=acme&branch=feat%2Fx/);
+});
+
+test('an instance picked on the tab asks for its mail', async () => {
+  await page.goto(url + '?instance=eu');
+  await page.waitForSelector('.mail');
+  assert.match((await page.evaluate(() => window.paths))[0], /site=acme&instance=eu/);
 });
 
 test('search asks Mailpit, and stays through a refresh', async () => {

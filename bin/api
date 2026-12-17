@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// /api/plugins/site-mail/mail?site=<site>[&branch=<worktree>]
+// /api/plugins/site-mail/mail?site=<site>[&branch=<worktree>][&instance=<instance>]
 // GET answers {mails, total, unread, unmatched}: the mail that site sent, newest
 //   first and narrowed by &q=<Mailpit search>, how many it has in all, and how
 //   many mails in Mailpit name no site.
@@ -31,11 +31,13 @@ const full = ({ mail: m, html, headers, spam }) => ({
   attachments: (m.Attachments ?? []).map((a) => ({ part: a.PartID, name: a.FileName, type: a.ContentType, size: a.Size })),
 });
 
-// An unknown worktree is refused, never answered with the main folder's mail.
-function wantedKey(all, site, branch) {
+// An unknown worktree or instance is refused, never answered with the main's mail.
+function wantedKey(all, site, branch, instance) {
   if (!site) throw new Error('pick a site: ?site=<name>');
-  const key = branch ? `${site}@${branch}` : site;
+  const checkout = branch ? `${site}@${branch}` : site;
+  const key = instance ? `${checkout}:${instance}` : checkout;
   if (all.some((c) => c.key === key)) return key;
+  if (instance && all.some((c) => c.key === checkout)) throw new Error(`${checkout} has no instance ${instance}`);
   throw new Error(branch ? `${site} has no worktree ${branch}` : `lerd lists no site ${site}`);
 }
 
@@ -68,7 +70,7 @@ async function main() {
   const query = new URLSearchParams(process.env.LERD_QUERY ?? '');
   const [sites, services] = await Promise.all([api('/api/sites'), api('/api/services')]);
   const all = checkouts(sites);
-  const key = wantedKey(all, process.env.LERD_SITE, query.get('branch'));
+  const key = wantedKey(all, process.env.LERD_SITE, query.get('branch'), query.get('instance'));
   const body = process.env.LERD_METHOD === 'POST' ? JSON.parse(fs.readFileSync(0, 'utf8') || '{}') : null;
   const mailpit = findMailpit(services);
   if (body?.action === 'start') return start(mailpit);
